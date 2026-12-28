@@ -1,0 +1,43 @@
+// Pieces used by every screen.
+import { html, useEffect, useRef } from './vendor/preact-htm.js';
+
+const PATHS = {
+  cart: 'M7 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm10 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM1 2v2h2l3.6 7.6-1.4 2.4C4.5 15.4 5.500 17 7 17h12v-2H7.400l1.100-2h7.500c.7 0 1.400-.4 1.700-1L21.300 5.500A1 1 0 0 0 20.400 4H5.200l-.9-2z',
+  recipes: 'M18 2H6a2 2 0 0 0-2 2v16c0 1.100.9 2 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM9 4h2v5l-1-.75L9 9zm9 16H6V4h1v9l3-2.250L13 13V4h5z',
+  expiry: 'M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14c0 1.100.9 2 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14zm-8-9h2v4h-2zm0 5.500h2v2h-2z',
+  barcode: 'M2 5h2v14H2zm3.500 0h1v14h-1zM8 5h3v14H8zm4.500 0h1v14h-1zM15 5h2v14h-2zm3.500 0h1v14h-1zM21 5h1.500v14H21z',
+  add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
+  close: 'M19 6.410 17.590 5 12 10.590 6.410 5 5 6.410 10.590 12 5 17.590 6.410 19 12 13.410 17.590 19 19 17.590 13.410 12z',
+  check: 'M9 16.170 4.830 12l-1.420 1.410L9 19 21 7l-1.410-1.410z',
+  back: 'M20 11H7.830l5.590-5.590L12 4l-8 8 8 8 1.410-1.410L7.830 13H20z',
+  edit: 'M3 17.250V21h3.750L17.810 9.940l-3.750-3.750zM20.710 7.040a1 1 0 0 0 0-1.410l-2.340-2.340a1 1 0 0 0-1.410 0l-1.830 1.830 3.750 3.750z',
+  delete: 'M6 19c0 1.100.9 2 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.500l-1-1h-5l-1 1H5v2h14z',
+  up: 'M7.410 15.410 12 10.830l4.590 4.580L18 14l-6-6-6 6z',
+  share: 'M12 2 7.500 6.500l1.400 1.400L11 5.800V15h2V5.800l2.100 2.100 1.400-1.400zM5 10v10c0 1.100.9 2 2 2h10a2 2 0 0 0 2-2V10h-4v2h2v8H7v-8h2v-2z',
+};
+export const Icon = ({ name }) => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${PATHS[name]} /></svg>`;
+
+export const IconButton = ({ name, label, onClick }) =>
+  html`<button type="button" class="icon" aria-label=${label} onClick=${onClick}><${Icon} name=${name} /></button>`;
+
+export const Empty = ({ title, children }) =>
+  html`<div class="empty"><h2>${title}</h2><p class="soft">${children}</p></div>`;
+
+export function Dialog({ title, onClose, buttons, stack, children }) {
+  const ref = useRef();
+  useEffect(() => { ref.current.showModal(); }, []);
+  const outside = event => { if (event.target === ref.current) onClose(); };
+  return html`
+    <dialog ref=${ref} aria-label=${title} onClick=${outside} onCancel=${e => { e.preventDefault(); onClose(); }}>
+      <h2>${title}</h2>
+      <div class="dialog-body">${children}</div>
+      <div class=${`dialog-buttons ${stack ? 'stack' : ''}`}>${buttons}</div>
+    </dialog>`;
+}
+
+export const LinkButton = ({ onClick, disabled, icon, children }) => html`
+  <button type="button" class="link" disabled=${disabled} onClick=${onClick}>
+    ${icon && html`<${Icon} name=${icon} />`}<span>${children}</span>
+  </button>`;
+
+export const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
