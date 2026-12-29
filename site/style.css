@@ -115,6 +115,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 dialog h2 { font-size: 22px; font-weight: 500; margin-bottom: 12px; }
 .dialog-body { display: flex; flex-direction: column; gap: 14px; }
 .dialog-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; margin-top: 16px; }
+.code { font: 600 17px/1.6 ui-monospace, Menlo, monospace; -webkit-user-select: all; user-select: all; }
 .stack { flex-direction: column; align-items: flex-end; }
 
 .toast { position: absolute; left: 16px; right: 16px; bottom: calc(210px + var(--safe-bottom)); z-index: 5; background: var(--toast); color: var(--on-toast); border-radius: 12px; padding: 4px 6px 4px 16px; min-height: 50px; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / .25); }

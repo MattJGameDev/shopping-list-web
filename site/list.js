@@ -3,7 +3,7 @@ import { SECTIONS } from './foods.js';
 import { breakdown, parseEntry, parseQuantity, sectionIndex, showQuantity } from './core.js';
 import { count, Dialog, Empty, Icon, IconButton, LinkButton } from './ui.js';
 
-export function ListScreen({ store, say, lookUp, tip }) {
+export function ListScreen({ store, sync, say, lookUp, tip, onSharing }) {
   const { items, shopping, byAdded } = store.state;
   const [editing, setEditing] = useState(null);
   const [finishing, setFinishing] = useState(false);
@@ -43,8 +43,12 @@ export function ListScreen({ store, say, lookUp, tip }) {
           <button type="button" class="button main" onClick=${() => setFinishing(true)}>Finish</button>
         </header>` : html`
         <header class="top">
-          <h1>Shopping list</h1>
-          <p class="soft">${items.length ? count(items.length, 'item') : 'Nothing on it yet'}</p>
+          <div class="top-row">
+            <h1 class="grow">Shopping list</h1>
+            ${sync.available && html`<${IconButton} name="people" label="Share this list" onClick=${onSharing} />`}
+          </div>
+          <p class="soft">${items.length ? count(items.length, 'item') : 'Nothing on it yet'}
+            ${sync.status && ` · ${['ok', 'checking'].includes(sync.status) ? 'Shared' : sync.status === 'waiting' ? 'Shared, waiting for signal' : 'Sharing has a problem'}`}</p>
           ${items.length > 0 && html`
             <div class="row" style=${{ marginTop: '10px' }}>
               <button type="button" class="chip" aria-pressed=${!byAdded} onClick=${() => store.setByAdded(false)}>By department</button>
@@ -84,11 +88,11 @@ export function ListScreen({ store, say, lookUp, tip }) {
       </div>`}
     </div>
     ${editing && html`<${EditItem} item=${editing} onClose=${() => setEditing(null)} onSave=${changes => {
-      store.edit(editing.id, changes);
+      store.edit(editing.id, changes, editing);
       setEditing(null);
       lookUp();
     }} />`}
-    ${finishing && html`<${Finish} unticked=${items.length - ticked} onClose=${() => setFinishing(false)}
+    ${finishing && html`<${Finish} shared=${store.state.sync} unticked=${items.length - ticked} onClose=${() => setFinishing(false)}
       onFinish=${keep => { setFinishing(false); setAdding(false); store.finishShop(keep); }} />`}`;
 }
 
@@ -149,7 +153,7 @@ function EditItem({ item, onClose, onSave }) {
     <//>`;
 }
 
-function Finish({ unticked, onClose, onFinish }) {
+function Finish({ shared, unticked, onClose, onFinish }) {
   const things = count(unticked, 'item');
   return html`
     <${Dialog} title="Finish shop?" stack onClose=${onClose} buttons=${html`
@@ -160,5 +164,6 @@ function Finish({ unticked, onClose, onFinish }) {
       <${LinkButton} onClick=${onClose}>Not yet<//>`}>
       <p>${unticked ? `You didn't tick ${things}. Keep ${unticked === 1 ? 'it' : 'them'} for your next list?`
         : "Everything's ticked off. This clears the list, ready for the next one."}</p>
+      ${shared && html`<p class="small soft">You're sharing this list, so it'll be finished on every phone.</p>`}
     <//>`;
 }

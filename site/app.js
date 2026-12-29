@@ -3,11 +3,15 @@ import { recipeFromLink, toDay } from './core.js';
 import { ExpiryScreen } from './expiry.js';
 import { ListScreen } from './list.js';
 import { hasDraft, RecipesScreen, SharedRecipe } from './recipes.js';
+import { Sharing } from './sharing.js';
 import { createStore, openFoodFacts } from './store.js';
+import { createSync } from './sync.js';
 import { Icon, IconButton } from './ui.js';
 
 const TIP_CLOSED = 'shopping-list-tip-closed';
 const store = createStore(localStorage);
+let sharingEnded = () => {};
+const sync = createSync(store, { onEnded: () => sharingEnded() });
 
 const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPads say they're Macs
@@ -29,6 +33,7 @@ function App() {
   const [today, setToday] = useState(() => toDay(new Date()));
   const [toast, setToast] = useState(null);
   const [shared, setShared] = useState(null);
+  const [sharing, setSharing] = useState(false);
   const [tipClosed, setTipClosed] = useState(() => localStorage.getItem(TIP_CLOSED) != null);
   const timer = useRef();
 
@@ -40,6 +45,9 @@ function App() {
 
   useEffect(() => {
     const unsubscribe = store.subscribe(() => redraw(n => n + 1));
+    const unwatch = sync.subscribe(() => redraw(n => n + 1));
+    const stopSync = sync.start();
+    sharingEnded = () => say('Sharing was ended. This phone still has everything');
     const openLink = () => {
       if (!location.hash.startsWith('#recipe=')) return;
       const recipe = recipeFromLink(location.hash);
@@ -64,6 +72,8 @@ function App() {
     addEventListener('error', failed);
     return () => {
       unsubscribe();
+      unwatch();
+      stopSync();
       removeEventListener('hashchange', openLink);
       document.removeEventListener('visibilitychange', back);
       removeEventListener('storage', elsewhere);
@@ -96,10 +106,11 @@ function App() {
           setTab(1);
           say(`${shared.recipe.name} added to your recipes`);
         }} />`
-    : tab === 0 ? html`<${ListScreen} store=${store} say=${say} lookUp=${lookUp} tip=${tip} />`
+    : tab === 0 ? html`<${ListScreen} store=${store} sync=${sync} onSharing=${() => setSharing(true)} say=${say} lookUp=${lookUp} tip=${tip} />`
     : tab === 1 ? html`<${RecipesScreen} store=${store} say=${say} lookUp=${lookUp} openId=${openId} setOpenId=${setOpenId} />`
     : html`<${ExpiryScreen} store=${store} lookup=${openFoodFacts} say=${say} today=${today}
-        onOpenRecipe=${id => { setOpenId(id); setTab(1); }} />`}</main>
+        onOpenRecipe=${id => { setOpenId(id); setTab(1); }} />`}
+    ${sharing && html`<${Sharing} store=${store} sync=${sync} say=${say} onClose=${() => setSharing(false)} />`}</main>
     ${toast && html`
       <div class=${`toast ${fullScreen ? 'low' : ''}`} role="status"><span class="grow wrap">${toast.text}</span>
         ${toast.undo && html`<button type="button" onClick=${() => { toast.undo(); setToast(null); }}>Undo</button>`}</div>`}

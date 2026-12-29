@@ -5,7 +5,8 @@ const VERSION = '__VERSION__';
 const PREFIX = 'shopping-list-';
 const CACHE = PREFIX + VERSION;
 const SHELL = [
-  './', 'app.js', 'core.js', 'expiry.js', 'foods.js', 'list.js', 'recipes.js', 'scanner.js', 'store.js', 'style.css', 'ui.js',
+  './', 'app.js', 'config.js', 'core.js', 'expiry.js', 'foods.js', 'list.js', 'recipes.js', 'scanner.js', 'sharing.js', 'store.js', 'style.css',
+  'sync.js', 'ui.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/preact-htm.js', 'vendor/zxing-reader.js', 'vendor/zxing-share.js', 'vendor/zxing_reader.wasm',
 ];

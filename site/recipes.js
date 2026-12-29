@@ -8,6 +8,8 @@ const read = () => { try { return JSON.parse(localStorage.getItem(DRAFT)); } cat
 const keep = draft => { try { localStorage.setItem(DRAFT, JSON.stringify(draft)); } catch { /* full: it's only a spare copy */ } };
 const forget = () => localStorage.removeItem(DRAFT);
 export const hasDraft = () => read() != null;
+/** After joining a shared list, recipes have new ids, so a change to an old one is kept as a new recipe. */
+export const detachDraft = () => { const draft = read(); if (draft?.id) keep({ ...draft, id: undefined }); };
 
 const blank = () => ({ name: '', quantity: '', staple: false });
 const draftOf = recipe => ({

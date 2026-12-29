@@ -8,6 +8,7 @@ import {
   recipeFromLink, recipeToLink, sectionFromSearch, showDay, showQuantity, urgency,
 } from '../site/core.js';
 import { createStore } from '../site/store.js';
+import { findCode, keysFor, lock, newCode, unlock } from '../site/sync.js';
 import { ENTRIES, QUANTITIES, SECTION_NAMES } from './expected.mjs';
 
 const q = parseQuantity;
@@ -192,4 +193,143 @@ test('sorting is remembered, and lists saved by the first version still open', (
   assert.equal(breakdown(store.state.items[0].parts), '2 pints + 1 pint');
   store.setByAdded(true); store.finishShop(true);
   assert.equal(createStore(storage).state.byAdded, true);
+});
+
+/** Phones sharing through a pretend service that keeps things in order, as the real one does. */
+function sharing(names) {
+  const server = { version: 0, data: null };
+  const phones = Object.fromEntries(names.map((name, i) => {
+    const storage = memory();
+    const store = createStore(storage);
+    return [name, { storage, store }];
+  }));
+  const [first, ...others] = Object.values(phones);
+  /** loseReply: it arrives, but the phone never hears that it did. */
+  const sync = ({ store }, { loseReply = false } = {}) => {
+    if (server.version !== store.state.sync.version) store.receive(JSON.parse(server.data), server.version);
+    const { pending, seq, version } = store.state.sync;
+    if (version && !pending.length) return;
+    server.data = JSON.stringify(store.sharedCopy());
+    server.version++;
+    if (!loseReply) store.sent(seq, server.version);
+  };
+  return {
+    ...phones, sync,
+    begin() {
+      first.store.startSharing('code'); sync(first);
+      for (const phone of others) { phone.store.joinSharing('code', JSON.parse(server.data), server.version); sync(phone); }
+      this.settle();
+    },
+    settle() { for (let i = 0; i < 2; i++) Object.values(phones).forEach(phone => sync(phone)); },
+  };
+}
+const put = (phone, text) => { const { name, quantity } = parseEntry(text); return phone.store.add(name, quantity); };
+const lines = phone => phone.store.state.items.map(i => `${i.ticked ? '✓' : ''}${i.name} ${showQuantity(i.quantity)}`.trim()).sort();
+const common = phone => { const { sync, shopping, byAdded, seen, ...rest } = phone.store.state; return rest; };
+
+test('joining brings both lists together without losing anything', () => {
+  const s = sharing(['ann', 'bob']);
+  const chilli = { name: 'Chilli', ingredients: [{ name: 'beef', quantity: '500g', staple: false }], steps: ['Cook'] };
+  put(s.ann, '2 milk'); s.ann.store.saveRecipe(chilli);
+  put(s.bob, '3 milk'); put(s.bob, 'eggs'); s.bob.store.toggle(put(s.bob, 'bread'));
+  s.bob.store.saveRecipe(chilli); const curry = s.bob.store.saveRecipe({ ...chilli, name: 'Curry' });
+  s.bob.store.addIngredients(curry, [{ name: 'rice', quantity: q('') }]);
+  s.bob.store.savePantry({ name: 'Ham', product: '', expires: '2027-01-02', recipeIds: [curry] });
+  s.begin();
+  assert.deepEqual(lines(s.ann), ['Eggs', 'Milk 5', 'Rice', '✓Bread']);
+  assert.deepEqual(common(s.ann), common(s.bob));
+  const { recipes, items, pantry } = s.ann.store.state;
+  assert.deepEqual(recipes.map(r => r.name), ['Chilli', 'Curry']);
+  assert.deepEqual(items.find(i => i.name === 'Rice').recipeIds, [recipes[1].id]);
+  assert.deepEqual(pantry[0].recipeIds, [recipes[1].id]);
+  // Stopping and joining again doesn't double things up.
+  const before = lines(s.bob);
+  s.bob.store.stopSharing();
+  const copy = JSON.parse(JSON.stringify(common(s.ann)));
+  s.bob.store.joinSharing('code', { ...copy, seen: {} }, 99);
+  assert.deepEqual(lines(s.bob), before);
+  assert.equal(s.bob.store.state.recipes.length, 2);
+  assert.equal(s.bob.store.state.pantry.length, 1);
+});
+
+test('changes made at the same time are all kept', () => {
+  const s = sharing(['ann', 'bob']);
+  const ham = put(s.ann, 'ham'); const mince = put(s.ann, '100g mince');
+  s.begin();
+  const { ann, bob } = s;
+  // Both add milk with no signal, and Bob ticks his.
+  put(ann, 'milk'); const milk = put(bob, 'milk'); bob.store.toggle(milk);
+  put(ann, '100g mince'); put(bob, '400g mince');
+  // Ann moves the ham while Bob, already editing it, changes how much.
+  const was = bob.store.state.items.find(i => i.id === ham);
+  ann.store.edit(ham, { name: 'Ham', quantity: q(''), section: 'CHILLED' });
+  s.sync(ann); s.sync(bob);
+  bob.store.edit(ham, { name: 'Ham', quantity: q('2 packs'), section: was.section }, was);
+  s.settle();
+  assert.deepEqual(lines(ann), ['Ham 2 packs', 'Mince 600g', '✓Milk']);
+  assert.equal(breakdown(ann.store.state.items.find(i => i.id === mince).parts), '2x100g  1x400g');
+  assert.equal(ann.store.state.items.find(i => i.id === ham).section, 'CHILLED');
+  // Bob's old id for the milk still works after it was joined up with Ann's.
+  bob.store.toggle(milk); s.settle();
+  assert.ok(lines(ann).includes('Milk'));
+  assert.deepEqual(common(ann), common(bob));
+});
+
+test('finishing a shop keeps what the other person has just added', () => {
+  const s = sharing(['ann', 'bob']);
+  const milk = put(s.ann, 'milk'); put(s.ann, 'ham');
+  s.begin();
+  s.ann.store.setShopping(true); s.ann.store.toggle(milk);
+  assert.equal(s.bob.store.state.shopping, false);
+  put(s.bob, 'eggs'); s.sync(s.bob);
+  s.ann.store.finishShop(false); s.settle();
+  assert.deepEqual(lines(s.ann), ['Eggs']);
+  assert.deepEqual(s.bob.store.recent().map(i => i.name), ['Milk']);
+});
+
+test('nothing is lost or doubled, whatever order things happen in', () => {
+  let seed = 7;
+  const random = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+  for (let round = 0; round < 60; round++) {
+    const s = sharing(['ann', 'bob', 'cat']);
+    s.begin();
+    const phones = [s.ann, s.bob, s.cat];
+    const added = {};
+    for (let step = 0; step < 40; step++) {
+      const phone = phones[random(3)];
+      const { items } = phone.store.state;
+      const item = items[random(items.length || 1)];
+      const action = random(8);
+      if (action < 3) {
+        const [name, grams] = [['beef', 'rice', 'flour'][random(3)], 1 + random(9)];
+        put(phone, `${grams}g ${name}`);
+        added[name] = (added[name] ?? 0) + grams;
+      } else if (action === 3 && item) phone.store.toggle(item.id);
+      else if (action < 7) s.sync(phone, { loseReply: random(3) === 0 });
+      else { phone.store = createStore(phone.storage); } // closed and opened again
+    }
+    s.settle();
+    const total = {};
+    for (const { name, quantity } of s.ann.store.state.items) total[name.toLowerCase()] = (total[name.toLowerCase()] ?? 0) + quantity.amount;
+    assert.deepEqual(total, added, `round ${round}`);
+    assert.deepEqual(common(s.ann), common(s.bob));
+    assert.deepEqual(common(s.bob), common(s.cat));
+    assert.ok(phones.every(phone => !phone.store.state.sync.pending.length));
+  }
+});
+
+test('invites', async () => {
+  const code = newCode();
+  assert.match(code, /^([0-9A-Z]{5}-){4}[0-9A-Z]{5}$/);
+  assert.notEqual(code, newCode());
+  assert.equal(findCode(`Share my shopping list: paste this in.\n\n${code.toLowerCase()} thanks!`), code);
+  assert.equal(findCode('ABCDE-FGH1J–KMNPQ-RSTVW-XYZ0O'), 'ABCDE-FGH1J-KMNPQ-RSTVW-XYZ00');
+  for (const text of ['', 'hello', code.slice(0, -1)]) assert.equal(findCode(text), null, text);
+  const [mine, same, other] = await Promise.all([keysFor(code), keysFor(code), keysFor(newCode())]);
+  assert.equal(mine.id, same.id);
+  assert.match(mine.id, /^[0-9a-f]{64}$/);
+  const lump = await lock(mine.key, { secret: 'ham' });
+  assert.ok(!Buffer.from(lump).includes('ham'));
+  assert.deepEqual(await unlock(same.key, lump), { secret: 'ham' });
+  await assert.rejects(unlock(other.key, lump));
 });

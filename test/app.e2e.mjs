@@ -1,60 +1,19 @@
 // Uses the app like a person would, in an iPhone-sized browser. Needs Playwright with Chromium:
 //   node test/app.e2e.mjs [folder for screenshots]
 import assert from 'node:assert/strict';
-import { createReadStream, existsSync, mkdtempSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { toDay } from '../site/core.js';
-import { writeBarcodeVideo } from './barcode-video.mjs';
+import * as phones from './phone.mjs';
 
-const { chromium, devices } = createRequire(import.meta.url)('playwright');
-const site = fileURLToPath(new URL('../site/', import.meta.url));
-const temp = mkdtempSync(path.join(tmpdir(), 'shopping-'));
-const shots = process.argv[2];
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
-
-// Served from a folder, as it is on GitHub Pages.
-const server = createServer((request, response) => {
-  const name = new URL(request.url, 'http://x').pathname.replace(/^\/app\//, '') || 'index.html';
-  const file = path.join(site, name);
-  if (!request.url.startsWith('/app/') || !existsSync(file)) return response.writeHead(404).end();
-  response.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'text/plain' });
-  createReadStream(file).pipe(response);
-}).listen(0);
-const url = `http://localhost:${server.address().port}/app/`;
-
-const video = path.join(temp, 'barcode.y4m');
-writeBarcodeVideo(video, '5000157024671');
-const browser = await chromium.launch({
-  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${video}`],
-});
-const errors = [];
-async function phone(options = {}) {
-  const context = await browser.newContext({ ...devices['iPhone 14'], permissions: ['clipboard-read', 'clipboard-write', 'camera'], ...options });
-  await context.route('https://world.openfoodfacts.org/**', route => route.fulfill({
-    json: route.request().url().includes('/product/')
-      ? { product: { product_name: 'Beanz', generic_name_en: 'Baked beans in tomato sauce' } }
-      : { products: [{ categories_tags: ['en:snacks'] }] },
-  }));
-  const page = await context.newPage();
-  page.setDefaultTimeout(8000);
-  page.on('pageerror', error => errors.push(String(error)));
-  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-  return { context, page };
-}
-
+const { devices } = createRequire(import.meta.url)('playwright');
+const { finish, phone, url } = phones;
 const { context, page } = await phone();
-const see = (text, on = page) => on.getByText(text, { exact: true }).first().waitFor();
-const tap = (name, on = page) => on.getByRole('button', { name, exact: true }).click();
-const shot = async (name, on = page) => { if (shots) { await on.waitForTimeout(150); await on.screenshot({ path: path.join(shots, `${name}.png`) }); } };
-const tabsAtBottom = async (on = page) => {
-  const { y, height } = await on.locator('.tabs').boundingBox();
-  assert.equal(Math.round(y + height), await on.evaluate(() => innerHeight), 'tabs are at the bottom');
-};
-const add = async text => { await page.getByLabel('Add an item').fill(text); await page.keyboard.press('Enter'); };
+const see = (text, on = page) => phones.see(text, on);
+const tap = (name, on = page) => phones.tap(name, on);
+const shot = (name, on = page) => phones.shot(name, on);
+const tabsAtBottom = (on = page) => phones.tabsAtBottom(on);
+const add = text => phones.add(text, page);
+const shots = process.argv[2];
 
 await page.goto(url);
 await see('Your list is empty');
@@ -199,7 +158,4 @@ for (const tab of ['List', 'Recipes', 'Expiry']) {
   assert.ok(await small.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tab} fits`);
 }
 
-assert.deepEqual(errors.filter(e => !/ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(e)), []);
-console.log('All good');
-await browser.close();
-server.close();
+await finish();
