@@ -124,6 +124,21 @@ export function combine(a, b) {
   return { amount: total, unit: base };
 }
 
+const WEIGHED = new Set(['g', 'kg', 'ml', 'l', 'oz', 'lb']);
+
+/**
+ * The separate amounts behind a total: "1x100g 1x400g" for weights and volumes, "2 + 3" for anything
+ * counted. Empty unless there's more than one.
+ */
+export function breakdown(parts = []) {
+  if (parts.length < 2) return '';
+  const shown = parts.map(showQuantity);
+  if (!parts.every(part => WEIGHED.has(part.unit))) return shown.join(' + ');
+  const times = new Map();
+  for (const amount of shown) times.set(amount, (times.get(amount) ?? 0) + 1);
+  return [...times].map(([amount, n]) => `${n}x${amount}`).join('  ');
+}
+
 /** Splits what was typed into the add box: "500g beef mince", "2 milk", "eggs x6", "bread". */
 export function parseEntry(text) {
   const clean = text.trim().replace(/\s+/g, ' ');

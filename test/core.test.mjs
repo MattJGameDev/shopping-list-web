@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  classify, combine, daysLeft, generalName, groupByRecipe, nameFromProduct, nameKey, parseEntry, parseQuantity,
+  breakdown, classify, combine, daysLeft, generalName, groupByRecipe, nameFromProduct, nameKey, parseEntry, parseQuantity,
   recipeFromLink, recipeToLink, sectionFromSearch, showDay, showQuantity, urgency,
 } from '../site/core.js';
 import { createStore } from '../site/store.js';
@@ -162,4 +162,34 @@ test('every file of the app is saved for use offline', () => {
   const sw = readFileSync(new URL('sw.js', site), 'utf8');
   const saved = [...sw.match(/SHELL = \[(.*?)\]/s)[1].matchAll(/'([^']+)'/g)].map(m => m[1]).filter(file => file !== './');
   assert.deepEqual(saved.sort(), files.sort());
+});
+
+test('added-together amounts can be told apart', () => {
+  const store = createStore(memory());
+  const add = text => { const { name, quantity } = parseEntry(text); return store.add(name, quantity); };
+  const parts = () => store.state.items.map(item => breakdown(item.parts));
+  const id = add('100g beef'); assert.deepEqual(parts(), ['']);
+  add('400g beef'); assert.deepEqual(parts(), ['1x100g  1x400g']);
+  add('100g beef'); add('1kg beef'); assert.deepEqual(parts(), ['2x100g  1x400g  1x1kg']);
+  const { section } = store.state.items[0];
+  store.edit(id, { name: 'Beef joint', quantity: parseQuantity('1.6kg'), section });
+  assert.deepEqual(parts(), ['2x100g  1x400g  1x1kg'], 'renaming keeps them');
+  store.edit(id, { name: 'Beef', quantity: parseQuantity('2kg'), section });
+  assert.deepEqual(parts(), [''], 'a new total clears them');
+  store.finishShop(false);
+  for (const text of ['2 eggs', '3 eggs', 'milk', 'milk']) add(text);
+  assert.deepEqual(parts(), ['2 + 3', '']);
+});
+
+test('sorting is remembered, and lists saved by the first version still open', () => {
+  const storage = memory();
+  const milk = { id: 1, name: 'Milk', key: 'milk', quantity: { amount: 2, unit: 'pint' }, section: 'DAIRY', ticked: false, recipeIds: [] };
+  storage.setItem('shopping-list', JSON.stringify({ version: 1, nextId: 2, shopping: true, items: [milk], recipes: [], bought: [], pantry: [], learned: {}, barcodes: {} }));
+  const store = createStore(storage);
+  assert.equal(store.state.byAdded, false);
+  assert.equal(breakdown(store.state.items[0].parts), '');
+  store.add('milk', parseQuantity('1 pint'));
+  assert.equal(breakdown(store.state.items[0].parts), '2 pints + 1 pint');
+  store.setByAdded(true); store.finishShop(true);
+  assert.equal(createStore(storage).state.byAdded, true);
 });

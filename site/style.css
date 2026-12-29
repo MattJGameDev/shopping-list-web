@@ -45,6 +45,8 @@ svg { width: 24px; height: 24px; fill: currentColor; flex: none; display: block;
 .tabs svg { width: 56px; height: 30px; padding: 3px 0; border-radius: 15px; }
 .tabs [aria-current] { color: var(--main); }
 .tabs [aria-current] svg { background: var(--tint); color: var(--on-tint); }
+#app:not(:has(.tabs)) .screen > :last-child { padding-bottom: max(16px, var(--safe-bottom)); }
+.typing #app:not(:has(.tabs)) .screen > :last-child { padding-bottom: 10px; }
 .typing .tabs { display: none; }
 
 .button { min-height: 50px; padding: 0 20px; border-radius: 25px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; }
@@ -75,8 +77,10 @@ input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: var(-
 .item { display: flex; align-items: center; min-height: 54px; width: 100%; text-align: left; gap: 12px; }
 .item-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 14px 8px 16px; text-align: left; cursor: pointer; }
 .ticked { color: var(--soft); text-decoration: line-through; }
-.progress { height: 5px; border-radius: 3px; background: var(--tint); margin-top: 10px; overflow: hidden; }
-.progress div { height: 100%; background: var(--main); border-radius: 3px; transition: width .25s; }
+.big { font-size: 20px; }
+.parts { display: block; font-size: 13px; color: var(--soft); white-space: pre-wrap; }
+.shopping-bar { padding-right: 12px; gap: 0; }
+.shopping-bar .button { min-height: 44px; margin-left: 6px; padding: 0 16px; font-size: 16px; }
 
 .recipe { display: block; width: 100%; text-align: left; padding: 16px 18px; border-radius: 16px; margin-bottom: 10px; }
 .recipe b { font-size: 21px; font-weight: 600; display: block; }
@@ -113,6 +117,7 @@ dialog h2 { font-size: 22px; font-weight: 500; margin-bottom: 12px; }
 .stack { flex-direction: column; align-items: flex-end; }
 
 .toast { position: absolute; left: 16px; right: 16px; bottom: calc(210px + var(--safe-bottom)); z-index: 5; background: var(--toast); color: var(--on-toast); border-radius: 12px; padding: 4px 6px 4px 16px; min-height: 50px; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
+.toast.low { bottom: calc(16px + var(--safe-bottom)); }
 .toast button { color: var(--toast-action); font-weight: 700; min-height: 44px; padding: 0 12px; }
 
 .scanner { position: fixed; inset: 0; z-index: 10; background: #000; color: #fff; display: flex; flex-direction: column; justify-content: space-between; }

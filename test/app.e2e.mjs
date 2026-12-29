@@ -68,10 +68,25 @@ await page.getByLabel('Amount (optional)').fill('2 packs');
 await shot('3-edit');
 await tap('Save'); await see('Chilled'); await see('2 packs');
 await tap('Save list and start shopping');
+assert.equal(await page.locator('.scroll').evaluate(list => list.scrollTop), 0, 'a shop starts at the top');
 await page.getByLabel('Chicken').check(); await page.getByLabel('Bread').check();
-await see('2 of 7 in the trolley');
+await see('2 of 7');
+// Nothing but the list and one slim bar
+for (const hidden of ['Recipes', 'Expiry']) assert.equal(await page.getByRole('button', { name: hidden, exact: true }).count(), 0);
+assert.equal(await page.getByLabel('Add an item').count(), 0);
 await shot('4-shopping');
-await tap('Finish shop'); await tap('Keep 5 items'); await see('5 items');
+await tap('Sort by order added');
+assert.equal(await page.getByText('Bakery', { exact: true }).count(), 0);
+assert.deepEqual(await page.locator('.item .grow > span:first-child').allInnerTexts(), ['Chicken', 'Ham', 'Beef mince', 'Milk', 'Bread', 'Onions', 'Twiglets']);
+await tap('Add something');
+assert.ok(await page.getByLabel('Add an item').evaluate(box => box === document.activeElement), 'ready to type');
+await add('100g beef mince'); await see('600g'); await page.getByText('1x500g 1x100g').waitFor();
+await shot('4b-adding');
+await tap('Close the add box');
+await tap('Back to editing the list'); await see('Order added'); await shot('4c-order-added');
+await tap('By department'); await see('Bakery');
+await tap('Save list and start shopping');
+await tap('Finish'); await tap('Keep 5 items'); await see('5 items');
 
 // A recipe, half-written when the iPhone closes the app
 await tap('Recipes'); await tap('New recipe');
@@ -116,7 +131,7 @@ await friend.context.close();
 
 // Buy the beans, then scan them with the camera
 await tap('List'); await tap('Save list and start shopping'); await page.getByLabel('Baked beans').check();
-await tap('Expiry'); await see('Nothing here yet');
+await tap('Back to editing the list'); await tap('Expiry'); await see('Nothing here yet');
 await tap('Scan item');
 if (shots) { await page.locator('.scanner video').waitFor(); await shot('10-scanner'); }
 await see('Scanned: Baked beans in tomato sauce');
@@ -145,7 +160,7 @@ await page.evaluate(async () => { await navigator.serviceWorker.ready; });
 await page.evaluate(async () => { await (await caches.open('norwich-2')).put('x', new Response('theirs')); localStorage.setItem('norwich', '{}'); });
 await context.setOffline(true);
 await page.reload();
-await see('Shopping'); await tap('Expiry'); await page.getByRole('button', { name: 'Used up Eggs' }).waitFor();
+await see('Shopping list'); await tap('Expiry'); await page.getByRole('button', { name: 'Used up Eggs' }).waitFor();
 await tap('Scan item'); await see('Scanned: Baked beans in tomato sauce'); // remembered, camera reader and all
 assert.ok(await page.evaluate(() => caches.has('norwich-2')), "leaves the Norwich app's files alone");
 await context.setOffline(false);

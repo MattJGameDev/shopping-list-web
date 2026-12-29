@@ -71,6 +71,9 @@ function App() {
     };
   }, []);
 
+  // While shopping, the list has the whole screen to itself.
+  const fullScreen = tab === 0 && !shared && store.state.shopping;
+
   const tip = isIPhone && !onHomeScreen && !tipClosed && html`
     <div class="tip">
       <p class="small grow"><b>Add this to your Home Screen first.</b> Tap Safari's Share button, then
@@ -96,9 +99,9 @@ function App() {
     : html`<${ExpiryScreen} store=${store} lookup=${openFoodFacts} say=${say} today=${today}
         onOpenRecipe=${id => { setOpenId(id); setTab(1); }} />`}
     ${toast && html`
-      <div class="toast" role="status"><span class="grow wrap">${toast.text}</span>
+      <div class=${`toast ${fullScreen ? 'low' : ''}`} role="status"><span class="grow wrap">${toast.text}</span>
         ${toast.undo && html`<button type="button" onClick=${() => { toast.undo(); setToast(null); }}>Undo</button>`}</div>`}
-    ${!shared && html`
+    ${!shared && !fullScreen && html`
       <nav class="tabs">${TABS.map(([icon, label], i) => html`
         <button type="button" aria-current=${tab === i ? 'page' : undefined} onClick=${() => { setTab(i); setToast(null); }}>
           <${Icon} name=${icon} />${label}</button>`)}</nav>`}`;

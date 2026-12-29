@@ -1,20 +1,22 @@
-import { html, useEffect, useRef, useState } from './vendor/preact-htm.js';
+import { html, useEffect, useLayoutEffect, useRef, useState } from './vendor/preact-htm.js';
 import { SECTIONS } from './foods.js';
-import { parseEntry, parseQuantity, sectionIndex, showQuantity } from './core.js';
+import { breakdown, parseEntry, parseQuantity, sectionIndex, showQuantity } from './core.js';
 import { count, Dialog, Empty, Icon, IconButton, LinkButton } from './ui.js';
 
 export function ListScreen({ store, say, lookUp, tip }) {
-  const { items, shopping } = store.state;
+  const { items, shopping, byAdded } = store.state;
   const [editing, setEditing] = useState(null);
   const [finishing, setFinishing] = useState(false);
   const [added, setAdded] = useState(null);
+  const [adding, setAdding] = useState(false); // the add box is open, mid-shop
   const ticked = items.filter(item => item.ticked).length;
 
   useEffect(() => {
     if (added) document.getElementById(`item-${added.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [added]);
 
-  const sections = SECTIONS
+  // Sorted by order added, it's one group with no heading.
+  const groups = byAdded ? [{ id: 'all', items: [...items].sort((a, b) => a.id - b.id) }] : SECTIONS
     .map((section, i) => ({
       ...section,
       items: items.filter(item => sectionIndex(item.section) === i)
@@ -29,46 +31,57 @@ export function ListScreen({ store, say, lookUp, tip }) {
 
   return html`
     <div class="screen">
-      <header class="top">
-        <div class="top-row">
-          <h1 class="grow">${shopping ? 'Shopping' : 'Shopping list'}</h1>
-          ${shopping && html`<${LinkButton} onClick=${() => store.setShopping(false)}>Edit list<//>`}
-        </div>
-        <p class="soft">${!items.length ? 'Nothing on it yet'
-          : shopping ? `${ticked} of ${items.length} in the trolley` : count(items.length, 'item')}</p>
-        ${shopping && items.length > 0 && html`
-          <div class="progress"><div style=${{ width: `${ticked / items.length * 100}%` }}></div></div>`}
-      </header>
-      ${tip}
+      ${shopping ? html`
+        <header class="title-bar shopping-bar">
+          <${IconButton} name="back" label="Back to editing the list"
+            onClick=${() => { setAdding(false); store.setShopping(false); }} />
+          <span class="grow soft">${ticked} of ${items.length}</span>
+          <${IconButton} name="sort" label=${byAdded ? 'Sort by department' : 'Sort by order added'}
+            onClick=${() => store.setByAdded(!byAdded)} />
+          <${IconButton} name=${adding ? 'close' : 'add'} label=${adding ? 'Close the add box' : 'Add something'}
+            onClick=${() => setAdding(!adding)} />
+          <button type="button" class="button main" onClick=${() => setFinishing(true)}>Finish</button>
+        </header>` : html`
+        <header class="top">
+          <h1>Shopping list</h1>
+          <p class="soft">${items.length ? count(items.length, 'item') : 'Nothing on it yet'}</p>
+          ${items.length > 0 && html`
+            <div class="row" style=${{ marginTop: '10px' }}>
+              <button type="button" class="chip" aria-pressed=${!byAdded} onClick=${() => store.setByAdded(false)}>By department</button>
+              <button type="button" class="chip" aria-pressed=${byAdded} onClick=${() => store.setByAdded(true)}>Order added</button>
+            </div>`}
+        </header>
+        ${tip}`}
       ${!items.length ? html`
         <${Empty} title="Your list is empty">
-          Type an item below, like “milk” or “500g beef mince”, or add one of your recipes.
+          ${shopping ? 'Tap + to add something, or Finish to end the shop.'
+            : 'Type an item below, like “milk” or “500g beef mince”, or add one of your recipes.'}
         <//>` : html`
-        <div class="scroll">
-          ${sections.map(section => html`
+        <div class="scroll" key=${shopping ? 'shop' : 'edit'}>
+          ${groups.map(section => html`
             <section key=${section.id}>
-              <div class="section">
+              ${section.label && html`<div class="section">
                 <span class="dot" style=${{ background: section.color }}></span>
                 <h2 class="grow">${section.label}</h2>
                 ${shopping && html`<span class="soft small">
                   ${section.items.filter(item => item.ticked).length}/${section.items.length}</span>`}
-              </div>
+              </div>`}
               ${section.items.map(item => html`
                 <${ItemRow} key=${item.id} item=${item} shopping=${shopping} onToggle=${() => store.toggle(item.id)}
                   onEdit=${() => setEditing(item)} onRemove=${() => remove(item)} />`)}
             </section>`)}
         </div>`}
-      <div class="bottom">
-        <${AddBox} onAdd=${text => {
+      ${(!shopping || adding) && html`<div class="bottom">
+        <${AddBox} key=${shopping} focus=${shopping} onAdd=${text => {
           const { name, quantity } = parseEntry(text);
           setAdded({ id: store.add(name, quantity) });
           lookUp();
         }} />
-        ${items.length > 0 && html`
-          <button type="button" class="button main" onClick=${() => (shopping ? setFinishing(true) : store.setShopping(true))}>
-            ${shopping ? 'Finish shop' : 'Save list and start shopping'}
+        ${items.length > 0 && !shopping && html`
+          <button type="button" class="button main" onClick=${() => { setAdding(false); store.setShopping(true); }}>
+            Save list and start shopping
           </button>`}
-      </div>
+      </div>`}
     </div>
     ${editing && html`<${EditItem} item=${editing} onClose=${() => setEditing(null)} onSave=${changes => {
       store.edit(editing.id, changes);
@@ -76,15 +89,16 @@ export function ListScreen({ store, say, lookUp, tip }) {
       lookUp();
     }} />`}
     ${finishing && html`<${Finish} unticked=${items.length - ticked} onClose=${() => setFinishing(false)}
-      onFinish=${keep => { setFinishing(false); store.finishShop(keep); }} />`}`;
+      onFinish=${keep => { setFinishing(false); setAdding(false); store.finishShop(keep); }} />`}`;
 }
 
 function ItemRow({ item, shopping, onToggle, onEdit, onRemove }) {
   const words = html`
-    <span class=${`grow wrap ${item.ticked ? 'ticked' : ''}`}>${item.name}</span>
+    <span class="grow wrap"><span class=${item.ticked ? 'ticked' : ''}>${item.name}</span>
+      ${breakdown(item.parts) && html`<span class="parts">${breakdown(item.parts)}</span>`}</span>
     <span class=${`soft ${item.ticked ? 'ticked' : ''}`}>${showQuantity(item.quantity)}</span>`;
   return html`
-    <div class="card item" id=${`item-${item.id}`}>
+    <div class=${`card item ${shopping ? 'big' : ''}`} id=${`item-${item.id}`}>
       ${shopping ? html`
         <label class="item-main"><input type="checkbox" checked=${item.ticked} onChange=${onToggle} />${words}</label>` : html`
         <button type="button" class="item-main" onClick=${onEdit}>${words}</button>
@@ -92,9 +106,10 @@ function ItemRow({ item, shopping, onToggle, onEdit, onRemove }) {
     </div>`;
 }
 
-function AddBox({ onAdd }) {
+function AddBox({ onAdd, focus }) {
   const [text, setText] = useState('');
   const box = useRef();
+  useLayoutEffect(() => { if (focus) box.current.focus(); }, []);
   const submit = event => {
     event.preventDefault();
     if (!text.trim()) return;

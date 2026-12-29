@@ -1,6 +1,6 @@
 # Shopping List for iPhone
 
-A web app: a shopping list that sorts itself into supermarket sections, recipe cards with steps, and expiry dates with barcode scanning. It's the companion to an Android app, but shares no data with it.
+A web app: a shopping list that sorts itself into supermarket sections, recipe cards with steps, and expiry dates with barcode scanning. Starting a shop gives the list the whole screen. It's the companion to an Android app, but shares no data with it.
 
 Lists, recipes and dates stay on each person's own phone, with no accounts. Two things are sent out: the names of items the app can't place itself, and scanned barcodes, both to [Open Food Facts](https://world.openfoodfacts.org). Camera pictures never leave the phone.
 

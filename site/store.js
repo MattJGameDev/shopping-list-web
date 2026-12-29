@@ -1,6 +1,7 @@
 // The saved data and every change that can be made to it. Kept on this phone only.
 import {
-  bestMatch, classify, combine, generalName, nameFromProduct, nameKey, parseQuantity, sectionFromSearch, tidyName,
+  bestMatch, classify, combine, generalName, nameFromProduct, nameKey, parseQuantity, sectionFromSearch, showQuantity,
+  tidyName,
 } from './core.js';
 
 // Other apps of ours share this web address, so the name has to be this app's own.
@@ -8,7 +9,9 @@ const KEY = 'shopping-list';
 
 const EMPTY = {
   version: 1, nextId: 1, shopping: false,
-  items: [],      // { id, name, key, quantity, section, ticked, recipeIds }
+  byAdded: false, // sorted by the order things were added, rather than by department
+  // parts: the separate amounts added together, oldest first. Missing when there's just one.
+  items: [],      // { id, name, key, quantity, section, ticked, recipeIds, parts? }
   recipes: [],    // { id, name, ingredients: [{ name, quantity, staple }], steps: [text] }
   bought: [],     // { name, key, recipeIds }: ticked off on the last finished shop, for matching scans
   pantry: [],     // { id, name, product, expires, recipeIds }
@@ -50,6 +53,8 @@ export function createStore(storage) {
     for (const item of s.items) {
       const total = !item.ticked && item.key === key && combine(item.quantity, quantity);
       if (!total) continue;
+      // Free text like "a pinch" doesn't add up, so there's nothing to break down.
+      if (total.amount != null) item.parts = [...(item.parts ?? [item.quantity]), quantity];
       item.quantity = total;
       item.recipeIds = [...new Set([...item.recipeIds, ...recipeIds])];
       return item.id;
@@ -92,7 +97,12 @@ export function createStore(storage) {
       } else if (key !== item.key) {
         item.section = sectionFor(s, name);
       }
-      Object.assign(item, { name: tidyName(name), key, quantity });
+      Object.assign(item, { name: tidyName(name), key });
+      // The separate amounts only make sense for as long as the total is left alone.
+      if (showQuantity(quantity) !== showQuantity(item.quantity)) {
+        item.quantity = quantity;
+        delete item.parts;
+      }
     }),
 
     toggle: id => change(s => {
@@ -103,6 +113,7 @@ export function createStore(storage) {
     deleteItem: id => change(s => remove(s.items, id)),
     restoreItem: item => change(s => { s.items.push(item); }),
     setShopping: shopping => change(s => { s.shopping = shopping; }),
+    setByAdded: byAdded => change(s => { s.byAdded = byAdded; }),
 
     /** Ends the shop and starts the next list, with the unticked items on it if they're wanted. */
     finishShop: keepUnticked => change(s => {
