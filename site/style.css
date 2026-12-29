@@ -33,6 +33,7 @@ svg { width: 24px; height: 24px; fill: currentColor; flex: none; display: block;
 .grow { flex: 1; min-width: 0; }
 .wrap { overflow-wrap: anywhere; }
 
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .top { padding: calc(14px + var(--safe-top)) 20px 8px; }
 .top-row, .row { display: flex; align-items: center; gap: 10px; }

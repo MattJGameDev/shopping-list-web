@@ -84,8 +84,10 @@ function App() {
       }} />
     </div>`;
 
+  // Screens open and close boxes of their own beside themselves. <main> stays put around all that, so the tabs
+  // always have a fixed place to go back to after a shop.
   return html`
-    ${shared ? html`
+    <main>${shared ? html`
       <${SharedRecipe} ...${shared} copyAcross=${isIPhone && !onHomeScreen} say=${say} onClose=${() => setShared(null)}
         onAdd=${() => {
           const id = store.saveRecipe(shared.recipe);
@@ -97,7 +99,7 @@ function App() {
     : tab === 0 ? html`<${ListScreen} store=${store} say=${say} lookUp=${lookUp} tip=${tip} />`
     : tab === 1 ? html`<${RecipesScreen} store=${store} say=${say} lookUp=${lookUp} openId=${openId} setOpenId=${setOpenId} />`
     : html`<${ExpiryScreen} store=${store} lookup=${openFoodFacts} say=${say} today=${today}
-        onOpenRecipe=${id => { setOpenId(id); setTab(1); }} />`}
+        onOpenRecipe=${id => { setOpenId(id); setTab(1); }} />`}</main>
     ${toast && html`
       <div class=${`toast ${fullScreen ? 'low' : ''}`} role="status"><span class="grow wrap">${toast.text}</span>
         ${toast.undo && html`<button type="button" onClick=${() => { toast.undo(); setToast(null); }}>Undo</button>`}</div>`}

@@ -50,6 +50,10 @@ const { context, page } = await phone();
 const see = (text, on = page) => on.getByText(text, { exact: true }).first().waitFor();
 const tap = (name, on = page) => on.getByRole('button', { name, exact: true }).click();
 const shot = async (name, on = page) => { if (shots) { await on.waitForTimeout(150); await on.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+const tabsAtBottom = async (on = page) => {
+  const { y, height } = await on.locator('.tabs').boundingBox();
+  assert.equal(Math.round(y + height), await on.evaluate(() => innerHeight), 'tabs are at the bottom');
+};
 const add = async text => { await page.getByLabel('Add an item').fill(text); await page.keyboard.press('Enter'); };
 
 await page.goto(url);
@@ -83,10 +87,10 @@ assert.ok(await page.getByLabel('Add an item').evaluate(box => box === document.
 await add('100g beef mince'); await see('600g'); await page.getByText('1x500g 1x100g').waitFor();
 await shot('4b-adding');
 await tap('Close the add box');
-await tap('Back to editing the list'); await see('Order added'); await shot('4c-order-added');
+await tap('Back to editing the list'); await see('Order added'); await tabsAtBottom(); await shot('4c-order-added');
 await tap('By department'); await see('Bakery');
 await tap('Save list and start shopping');
-await tap('Finish'); await tap('Keep 5 items'); await see('5 items');
+await tap('Finish'); await tap('Keep 5 items'); await see('5 items'); await tabsAtBottom();
 
 // A recipe, half-written when the iPhone closes the app
 await tap('Recipes'); await tap('New recipe');
@@ -164,6 +168,21 @@ await see('Shopping list'); await tap('Expiry'); await page.getByRole('button', 
 await tap('Scan item'); await see('Scanned: Baked beans in tomato sauce'); // remembered, camera reader and all
 assert.ok(await page.evaluate(() => caches.has('norwich-2')), "leaves the Norwich app's files alone");
 await context.setOffline(false);
+
+// Every way of ending a shop, and closing a shared recipe, puts the tabs back at the bottom
+const ending = await phone();
+await ending.page.goto(url); await tap('Close this tip', ending.page);
+for (const [ticked, button] of [[true, 'Finish shop'], [false, 'Clear everything'], [false, 'Keep 1 item']]) {
+  await ending.page.getByLabel('Add an item').fill('milk'); await ending.page.keyboard.press('Enter');
+  await tap('Save list and start shopping', ending.page);
+  if (ticked) await ending.page.getByLabel('Milk').check();
+  await tap('Finish', ending.page); await tap(button, ending.page);
+  await see('Shopping list', ending.page); await tabsAtBottom(ending.page);
+}
+await ending.page.goto(link); await tap('Close', ending.page); await tabsAtBottom(ending.page);
+await ending.page.goto(link); await tap('Add it here in Safari instead', ending.page);
+await see('Butter the toast.', ending.page); await tabsAtBottom(ending.page);
+await ending.context.close();
 
 // Camera refused; dark mode
 const refused = await phone({ permissions: [], colorScheme: 'dark' });
