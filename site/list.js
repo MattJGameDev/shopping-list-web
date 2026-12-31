@@ -45,10 +45,12 @@ export function ListScreen({ store, sync, say, lookUp, tip, onSharing }) {
         <header class="top">
           <div class="top-row">
             <h1 class="grow">Shopping list</h1>
-            ${sync.available && html`<${IconButton} name="people" label="Share this list" onClick=${onSharing} />`}
+            ${items.length > 0 && html`
+              <button type="button" class="button main start" onClick=${() => { setAdding(false); store.setShopping(true); }}>Start shop</button>`}
           </div>
-          <p class="soft">${items.length ? count(items.length, 'item') : 'Nothing on it yet'}
+          <div class="row under"><p class="soft grow">${items.length ? count(items.length, 'item') : 'Nothing on it yet'}
             ${sync.status && ` · ${['ok', 'checking'].includes(sync.status) ? 'Shared' : sync.status === 'waiting' ? 'Shared, waiting for signal' : 'Sharing has a problem'}`}</p>
+            ${sync.available && html`<${IconButton} name="people" label="Share this list" onClick=${onSharing} />`}</div>
           ${items.length > 0 && html`
             <div class="row" style=${{ marginTop: '10px' }}>
               <button type="button" class="chip" aria-pressed=${!byAdded} onClick=${() => store.setByAdded(false)}>By department</button>
@@ -81,10 +83,6 @@ export function ListScreen({ store, sync, say, lookUp, tip, onSharing }) {
           setAdded({ id: store.add(name, quantity) });
           lookUp();
         }} />
-        ${items.length > 0 && !shopping && html`
-          <button type="button" class="button main" onClick=${() => { setAdding(false); store.setShopping(true); }}>
-            Save list and start shopping
-          </button>`}
       </div>`}
     </div>
     ${editing && html`<${EditItem} item=${editing} onClose=${() => setEditing(null)} onSave=${changes => {

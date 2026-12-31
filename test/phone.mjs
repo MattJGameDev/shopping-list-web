@@ -58,7 +58,7 @@ export const add = async (text, on) => { await on.getByLabel('Add an item').fill
 
 /** Fails if anything went wrong in the background, then closes everything. */
 export async function finish() {
-  assert.deepEqual(errors.filter(e => !/ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(e)), []);
+  assert.deepEqual(errors.filter(e => !/ERR_INTERNET_DISCONNECTED|Failed to load resource|Estimating resolution/.test(e)), []);
   await browser.close();
   server.close();
   console.log('All good');

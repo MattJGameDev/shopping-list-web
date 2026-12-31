@@ -41,7 +41,7 @@ try {
   await add('500g beef mince', b); await see('500g', a); await add('100g beef mince', a); await see('600g', b);
 
   // Ann shops while Bob adds something from home
-  await tap('Save list and start shopping', a); await a.getByLabel('Milk').check();
+  await tap('Start shop', a); await a.getByLabel('Milk').check();
   await b.locator('.ticked', { hasText: 'Milk' }).waitFor();
   await see('Shopping list', b); // his screen isn't taken over
   await add('tea', b); await see('Tea', a); await shot('s4-shopping', a); await shot('s4-home', b);

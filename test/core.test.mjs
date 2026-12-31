@@ -8,9 +8,14 @@ import {
   recipeFromLink, recipeToLink, sectionFromSearch, showDay, showQuantity, urgency,
 } from '../site/core.js';
 import { createStore } from '../site/store.js';
+import {
+  ingredient, ingredientsFrom, ingredientsIn, line, linesOf, preparation, stepsFrom, stepsIn,
+} from '../site/reader.js';
 import { findCode, keysFor, lock, newCode, unlock } from '../site/sync.js';
 import { ENTRIES, QUANTITIES, SECTION_NAMES } from './expected.mjs';
+import { INGREDIENTS, STEPS, TABLE, WRITTEN } from './recipes.mjs';
 
+const site = new URL('../site/', import.meta.url);
 const q = parseQuantity;
 const memory = () => {
   const map = new Map();
@@ -156,10 +161,9 @@ test('a failed save changes nothing', () => {
 });
 
 test('every file of the app is saved for use offline', () => {
-  const site = new URL('../site/', import.meta.url);
   const files = readdirSync(site, { recursive: true, withFileTypes: true })
     .filter(file => file.isFile()).map(file => path.relative(fileURLToPath(site), path.join(file.parentPath, file.name)))
-    .filter(file => !/^(index\.html|sw\.js)$|LICENSE$/.test(file));
+    .filter(file => !/^(index\.html|sw\.js)$|LICENSE$|^vendor\/tesseract\//.test(file));
   const sw = readFileSync(new URL('sw.js', site), 'utf8');
   const saved = [...sw.match(/SHELL = \[(.*?)\]/s)[1].matchAll(/'([^']+)'/g)].map(m => m[1]).filter(file => file !== './');
   assert.deepEqual(saved.sort(), files.sort());
@@ -332,4 +336,67 @@ test('invites', async () => {
   assert.ok(!Buffer.from(lump).includes('ham'));
   assert.deepEqual(await unlock(same.key, lump), { secret: 'ham' });
   await assert.rejects(unlock(other.key, lump));
+});
+
+/** Sets words out as they were on a page. */
+const page = (size, lines) => lines.map(text => {
+  const [x, y, ...words] = text.split(' ');
+  let left = Number(x);
+  return line(words.flatMap(word => {
+    if (word.startsWith('@')) { left = Number(word.slice(1)); return []; }
+    const placed = { text: word, left, top: y - size / 2, right: left + word.length * size * 0.45, bottom: Number(y) + size / 2 };
+    left = placed.right + size * 0.3;
+    return [placed];
+  }));
+});
+
+test('ways of writing an ingredient, the same as on Android', () => {
+  assert.ok(WRITTEN.length > 40);
+  for (const [written, amount, name, preparation = ''] of WRITTEN) assert.deepEqual(ingredient(written), { amount, name, preparation }, written);
+  // What this app's own reader makes of them.
+  for (const [written, amount, name] of [
+    ['¥2 red pepper', '½', 'Red pepper'], ['¥: red pepper', '½', 'Red pepper'], ['11bsp groundnut oil', '1 tbsp', 'Groundnut oil'],
+    ['1Tosp rice wine vinegar', '1 tbsp', 'Rice wine vinegar'], ['3 tosp runny honey', '3 tbsp', 'Runny honey'],
+    ['1% tosp light soy sauce', '1½ tbsp', 'Light soy sauce'], ['1% 200-g can pineapple chunks', '1 x 200g can', 'Pineapple chunks'],
+    ['Z spring onions', '2', 'Spring onions'], ['I 50g egg noodles', '150g', 'Egg noodles'], ['1½ tbsp honey', '1½ tbsp', 'Honey'], ['10 tbsp water', '10 tbsp', 'Water'],
+  ]) assert.deepEqual(ingredient(written), { amount, name, preparation: '' }, written);
+});
+
+test('ingredients and steps are found on a page', () => {
+  const shown = i => [i.amount, i.name, i.preparation].filter(Boolean).join(' | ');
+  for (const { size, page: lines, expected } of INGREDIENTS) {
+    const { portions, lists } = ingredientsIn(page(size, lines));
+    assert.deepEqual(portions, []);
+    assert.deepEqual(ingredientsFrom(lists[0].join('\n')).map(shown), expected);
+  }
+  for (const { size, page: lines, expected } of STEPS) {
+    const steps = stepsIn(page(size, lines));
+    assert.deepEqual(steps, expected);
+    assert.deepEqual(stepsFrom(steps.join('\n\n')), expected);
+  }
+  assert.deepEqual(ingredientsIn([]).lists, [[]]);
+  assert.deepEqual(ingredientsIn(page(20, ['10 10 ....', '10 40 136'])).lists, [[]]);
+  assert.deepEqual(stepsIn(page(20, ['10 10 —'])), []);
+});
+
+test('a table for different numbers of people', () => {
+  const { portions, lists } = ingredientsIn(page(TABLE.size, TABLE.page));
+  assert.deepEqual(portions, TABLE.portions);
+  const read = lists.map(list => list.map(ingredient));
+  for (const list of read) assert.deepEqual(list.map(i => i.name), TABLE.names);
+  assert.deepEqual(read[0].map(i => i.amount), TABLE.first);
+  assert.deepEqual(read[2].map(i => i.amount), TABLE.last);
+});
+
+test('pasted text is tidied the same way', () => {
+  assert.deepEqual(ingredientsIn(linesOf('For the chicken\n2 chicken breasts, chopped into\nbite-sized chunks\nI onion\n\nTo serve\n200g rice')).lists[0],
+    ['2 chicken breasts, chopped into bite-sized chunks', '1 onion', '200g rice']);
+  assert.deepEqual(stepsIn(linesOf('1. Heat the oven\nto 190°C.\n2. Coat the chicken.')), ['Heat the oven to 190°C.', 'Coat the chicken.']);
+  assert.equal(preparation([{ name: 'Onion', preparation: 'chopped' }, { name: 'Rice', preparation: '' }]), 'Prepare the ingredients: onion, chopped.');
+});
+
+test('nothing stops the app opening on older iPhones', () => {
+  for (const file of readdirSync(site).filter(name => name.endsWith('.js'))) {
+    assert.doesNotMatch(readFileSync(new URL(file, site), 'utf8').replace(/^\s*\/\/.*$/gm, ''), /\(\?<[=!]/, file);
+  }
 });

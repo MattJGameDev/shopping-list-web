@@ -40,8 +40,29 @@ function App() {
   const say = (text, undo) => {
     clearTimeout(timer.current);
     setToast({ text, undo });
-    timer.current = setTimeout(() => setToast(null), 5000);
+    if (!undo) timer.current = setTimeout(() => setToast(null), 5000);
   };
+
+  // Undo waits for a tap anywhere else. Scrolling doesn't count. (Clicks can't be used: iPhones only send them for
+  // buttons and links.)
+  useEffect(() => {
+    if (!toast?.undo) return;
+    let from = null;
+    const down = event => { from = event.target.closest?.('.toast') ? null : event; };
+    const up = event => {
+      if (from && Math.hypot(event.clientX - from.clientX, event.clientY - from.clientY) < 10) setToast(null);
+      from = null;
+    };
+    const cancel = () => { from = null; };
+    addEventListener('pointerdown', down, true);
+    addEventListener('pointerup', up, true);
+    addEventListener('pointercancel', cancel, true);
+    return () => {
+      removeEventListener('pointerdown', down, true);
+      removeEventListener('pointerup', up, true);
+      removeEventListener('pointercancel', cancel, true);
+    };
+  }, [toast]);
 
   useEffect(() => {
     const unsubscribe = store.subscribe(() => redraw(n => n + 1));

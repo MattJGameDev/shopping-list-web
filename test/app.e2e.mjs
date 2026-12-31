@@ -25,12 +25,19 @@ for (const text of ['chicken', 'ham', '500g beef mince', '2 milk', 'bread', 'oni
 await see('Meat & Poultry'); await see('500g'); await see('Snacks & Sweets');
 await shot('2-list');
 await tap('Remove Ham'); await tap('Undo'); await see('Ham');
+// Undo waits until the screen is tapped somewhere else, and the tap still does what it was for
+const undo = page.getByRole('button', { name: 'Undo' });
+await add('jam'); await add('bananas');
+await tap('Remove Jam'); await page.waitForTimeout(5600); assert.ok(await undo.isVisible(), 'undo waits'); await shot('2b-undo');
+await tap('Undo'); await see('Jam'); assert.equal(await undo.count(), 0);
+await tap('Remove Jam'); await see('Jam removed'); await tap('Remove Bananas'); await see('Bananas removed');
+await page.getByText('Shopping list', { exact: true }).click(); await undo.waitFor({ state: 'detached' });
 await page.getByRole('button', { name: 'Ham', exact: true }).click();
 await page.getByLabel('Section').selectOption('CHILLED');
 await page.getByLabel('Amount (optional)').fill('2 packs');
 await shot('3-edit');
 await tap('Save'); await see('Chilled'); await see('2 packs');
-await tap('Save list and start shopping');
+await tap('Start shop');
 assert.equal(await page.locator('.scroll').evaluate(list => list.scrollTop), 0, 'a shop starts at the top');
 await page.getByLabel('Chicken').check(); await page.getByLabel('Bread').check();
 await see('2 of 7');
@@ -48,7 +55,7 @@ await shot('4b-adding');
 await tap('Close the add box');
 await tap('Back to editing the list'); await see('Order added'); await tabsAtBottom(); await shot('4c-order-added');
 await tap('By department'); await see('Bakery');
-await tap('Save list and start shopping');
+await tap('Start shop');
 await tap('Finish'); await tap('Keep 5 items'); await see('5 items'); await tabsAtBottom();
 
 // A recipe, half-written when the iPhone closes the app
@@ -72,6 +79,66 @@ await shot('6-recipe');
 await tap('Add to shopping list'); await see('Need any of these?'); await shot('7-staples'); await tap('Add 1 item');
 await see('1 ingredient for Beans on toast added to your list');
 
+// Changing it later: one line each until they're tapped
+await tap('Recipes'); await tap('Edit recipe'); await see('Tap one to change it');
+assert.equal(await page.getByLabel('Ingredient').count(), 0);
+await page.getByRole('button', { name: /^Butter/ }).first().click();
+assert.equal(await page.getByLabel('Ingredient').inputValue(), 'Butter');
+await tap('Close without saving');
+
+// A recipe from a photo
+const drawn = async (lines, on) => Buffer.from((await on.evaluate(rows => {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1200, height: 1600 });
+  const context = canvas.getContext('2d');
+  const light = context.createLinearGradient(0, 0, 1200, 1600); // unevenly lit, as they are
+  light.addColorStop(0, '#f4efe6'); light.addColorStop(1, '#8d877d');
+  context.fillStyle = light; context.fillRect(0, 0, 1200, 1600);
+  context.fillStyle = '#2b2825'; context.font = '38px sans-serif';
+  rows.forEach(([text, x, y]) => context.fillText(text, x, y));
+  return canvas.toDataURL('image/jpeg', 0.9);
+}, lines)).split(',')[1], 'base64');
+const LIST = ['For the stew', '500g beef mince', '2 tbsp runny honey', '1 onion, finely chopped', '1 x 400g tin of tomatoes', '250ml beef stock'];
+const METHOD = ['1. Fry the onion in the oil.', '2. Add the mince and cook', 'for 10 minutes.', '3. Add everything else and simmer.'];
+const buffer = await drawn([...LIST.map((text, i) => [text, 120, 200 + i * 62]), ...METHOD.map((text, i) => [text, 120, 900 + i * 62])], page);
+const box = async (from, to) => {
+  const { x, y, width, height } = await page.locator('.picture').boundingBox();
+  await page.mouse.move(x + from[0] * width, y + from[1] * height); await page.mouse.down();
+  await page.mouse.move(x + to[0] * width, y + to[1] * height, { steps: 4 }); await page.mouse.up();
+};
+if (await page.getByRole('button', { name: 'Back', exact: true }).count()) await tap('Back');
+await tap('New recipe'); await page.getByLabel('Recipe name').fill('Quick stew');
+await tap('Scan ingredients'); await see('Paste or type it instead'); await shot('5b-scan');
+await page.getByLabel('Photo of the recipe').setInputFiles({ name: 'page.jpg', mimeType: 'image/jpeg', buffer });
+await page.locator('.box').waitFor();
+for (let i = 0; i < 4; i++) await tap('Turn the photo');
+await box([0.95, 0.95], [0.95, 0.5]); await shot('5c-mark');
+await tap('Read the ingredients');
+const text = page.getByLabel('The ingredients, as text'); await text.waitFor({ timeout: 30000 });
+assert.equal(await text.inputValue(), LIST.slice(1).join('\n'));
+await text.fill((await text.inputValue()).replace('250ml beef stock', '300ml beef stock'));
+await shot('5d-check');
+await tap('Back to the photo'); await tap('Keep editing');
+// The app is closed part-way through checking
+await page.reload(); assert.match(await text.inputValue(), /300ml/);
+await tap('Done'); await see('Tomatoes'); await see('1 x 400g tin'); await see('300ml');
+await see('Prepare the ingredients: onion, finely chopped.');
+await page.getByLabel('Runny honey is a cupboard staple').check(); await shot('5e-lines');
+await tap('Scan steps');
+await page.getByLabel('Photo of the recipe').setInputFiles({ name: 'page.jpg', mimeType: 'image/jpeg', buffer });
+await page.locator('.box').waitFor(); await box([0.05, 0.05], [0.05, 0.52]);
+await tap('Read the steps');
+const method = page.getByLabel('The steps, as text'); await method.waitFor({ timeout: 30000 });
+assert.equal(await method.inputValue(), 'Fry the onion in the oil.\n\nAdd the mince and cook for 10 minutes.\n\nAdd everything else and simmer.');
+await tap('Done'); await see('Add the mince and cook for 10 minutes.');
+await tap('Scan steps'); await tap('Use the same photo'); await tap('Close without scanning');
+// Pasted in instead
+await tap('Scan ingredients'); await tap('Paste or type it instead');
+await page.evaluate(() => navigator.clipboard.writeText('To serve\nIx 200g pack of rice\n1 lemon, cut into\nwedges'));
+await text.focus(); await page.keyboard.press('Control+V');
+assert.equal(await text.inputValue(), '1x 200g pack of rice\n1 lemon, cut into wedges'); await shot('5f-paste');
+await tap('Done'); await see('Rice'); await tap('Save'); await see('Cupboard staples'); await see('1 x 200g pack');
+await tap('Delete recipe'); await tap('Delete'); await page.getByRole('button', { name: /^Beans on toast/ }).click();
+
 // Sharing: opened by someone else in Safari, copied into their Home Screen app
 await page.evaluate(() => { navigator.share = undefined; });
 await tap('Share recipe'); await see('Recipe link copied, ready to paste into a message');
@@ -93,7 +160,7 @@ assert.equal(await friend.page.locator('img').count(), 0);
 await friend.context.close();
 
 // Buy the beans, then scan them with the camera
-await tap('List'); await tap('Save list and start shopping'); await page.getByLabel('Baked beans').check();
+await tap('List'); await tap('Start shop'); await page.getByLabel('Baked beans').check();
 await tap('Back to editing the list'); await tap('Expiry'); await see('Nothing here yet');
 await tap('Scan item');
 if (shots) { await page.locator('.scanner video').waitFor(); await shot('10-scanner'); }
@@ -126,6 +193,13 @@ await page.reload();
 await see('Shopping list'); await tap('Expiry'); await page.getByRole('button', { name: 'Used up Eggs' }).waitFor();
 await tap('Scan item'); await see('Scanned: Baked beans in tomato sauce'); // remembered, camera reader and all
 assert.ok(await page.evaluate(() => caches.has('norwich-2')), "leaves the Norwich app's files alone");
+// and it still reads recipes, having fetched that part earlier
+await tap('Recipes');
+if (await page.getByRole('button', { name: 'Back', exact: true }).count()) await tap('Back');
+await tap('New recipe'); await tap('Scan ingredients');
+await page.getByLabel('Photo of the recipe').setInputFiles({ name: 'page.jpg', mimeType: 'image/jpeg', buffer });
+await page.locator('.box').waitFor(); await box([0.95, 0.95], [0.95, 0.5]); await tap('Read the ingredients');
+await text.waitFor({ timeout: 30000 }); assert.match(await text.inputValue(), /500g beef mince/);
 await context.setOffline(false);
 
 // Every way of ending a shop, and closing a shared recipe, puts the tabs back at the bottom
@@ -133,7 +207,7 @@ const ending = await phone();
 await ending.page.goto(url); await tap('Close this tip', ending.page);
 for (const [ticked, button] of [[true, 'Finish shop'], [false, 'Clear everything'], [false, 'Keep 1 item']]) {
   await ending.page.getByLabel('Add an item').fill('milk'); await ending.page.keyboard.press('Enter');
-  await tap('Save list and start shopping', ending.page);
+  await tap('Start shop', ending.page);
   if (ticked) await ending.page.getByLabel('Milk').check();
   await tap('Finish', ending.page); await tap(button, ending.page);
   await see('Shopping list', ending.page); await tabsAtBottom(ending.page);

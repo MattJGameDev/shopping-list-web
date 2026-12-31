@@ -1,5 +1,7 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from './vendor/preact-htm.js';
 import { recipeFromLink, recipeToLink, showQuantity } from './core.js';
+import { ingredientsFrom, preparation, stepsFrom } from './reader.js';
+import { Check, Scan } from './scan.js';
 import { count, Dialog, Empty, Icon, IconButton, LinkButton } from './ui.js';
 
 // A half-written recipe is kept, because iPhones often close web apps that are in the background.
@@ -199,6 +201,41 @@ function Editor({ draft: start, atSteps, onClose, onSave }) {
   const [focus, setFocus] = useState(null);
   useLayoutEffect(() => { if (focus) scroll.current.querySelector(focus.at)?.focus(); }, [focus]);
 
+  // Rows are one line each until they're tapped, so a long recipe is easy to look over.
+  const [open, setOpen] = useState(() => new Set(ingredients.length === 1 && !ingredients[0].name ? ['i0'] : []));
+  const opened = key => setOpen(new Set([...open, key]));
+  /** Keeps the right rows open when one goes, or two swap. */
+  const reopen = (kind, to) => setOpen(new Set([...open].map(key => {
+    if (key[0] !== kind) return key;
+    const next = to(Number(key.slice(1)));
+    return next == null ? null : kind + next;
+  }).filter(Boolean)));
+  const gone = index => i => (i === index ? null : i > index ? i - 1 : i);
+
+  const [scanning, setScanning] = useState(null); // 'ingredients' or 'steps'
+  const [photo, setPhoto] = useState(null);
+  const [readFrom, setReadFrom] = useState(null);
+  const { checking } = draft; // what was read, kept with the draft while it's put right
+  const addChecked = text => {
+    const written = draft.steps.filter(step => step.trim());
+    if (checking.what === 'ingredients') {
+      const found = ingredientsFrom(text);
+      // What's to be chopped and so on isn't on the shopping list, so it's kept as a step.
+      const jobs = preparation(found);
+      update({
+        checking: undefined, steps: jobs ? [jobs, ...written] : written,
+        ingredients: [...ingredients.filter(i => i.name.trim() || i.quantity.trim()),
+          ...found.map(({ name, amount }) => ({ name, quantity: amount, staple: false }))],
+      });
+      scroll.current.scrollTop = 0;
+    } else {
+      update({ checking: undefined, steps: [...written, ...stepsFrom(text)] });
+      requestAnimationFrame(() => steps.current?.scrollIntoView());
+    }
+    setOpen(new Set());
+    setScanning(null);
+  };
+
   const ready = draft.name.trim() && ingredients.some(i => i.name.trim());
   // hasDraft() covers one restored after the app was closed, which has no earlier version to compare with.
   const close = () => (draft !== first.current || hasDraft() ? setDiscarding(true) : onClose());
@@ -216,13 +253,25 @@ function Editor({ draft: start, atSteps, onClose, onSave }) {
         <p class="small soft" style=${{ padding: '12px 2px' }}>
           Mark anything you usually have in, like salt or oil, as a cupboard staple.
           It's left off your list unless you ask for it.</p>
+        ${ingredients.some((row, i) => row.name.trim() && !open.has(`i${i}`)) && html`
+          <p class="line-head small soft"><span class="grow">Tap one to change it</span><span>Staple</span></p>`}
         ${ingredients.map((row, i) => {
           const set = changes => update({ ingredients: replace(ingredients, i, { ...row, ...changes }) });
+          if (row.name.trim() && !open.has(`i${i}`)) {
+            return html`
+              <div class="card line-card">
+                <button type="button" class="open" onClick=${() => opened(`i${i}`)}>
+                  <span class="grow wrap">${row.name}</span><span class="soft">${row.quantity}</span></button>
+                <input type="checkbox" aria-label=${`${row.name} is a cupboard staple`} checked=${row.staple}
+                  onChange=${e => set({ staple: e.target.checked })} />
+              </div>`;
+          }
           return html`
-            <div class="edit-card">
+            <div class="edit-card" data-row=${`i${i}`}>
               <div class="fields">
                 <label class="field"><span>Ingredient</span>
-                  <input type="text" class="ingredient" value=${row.name} onInput=${e => set({ name: e.target.value })} maxlength="200" /></label>
+                  <input type="text" class="ingredient" value=${row.name}
+                    onInput=${e => { set({ name: e.target.value }); opened(`i${i}`); }} maxlength="200" /></label>
                 <label class="field"><span>Amount</span>
                   <input type="text" value=${row.quantity} onInput=${e => set({ quantity: e.target.value })} maxlength="100" /></label>
               </div>
@@ -230,35 +279,51 @@ function Editor({ draft: start, atSteps, onClose, onSave }) {
                 <label class="check"><input type="checkbox" checked=${row.staple} onChange=${e => set({ staple: e.target.checked })} />
                   Cupboard staple</label>
                 <${IconButton} name="delete" label=${`Remove ${row.name || 'ingredient'}`}
-                  onClick=${() => update({ ingredients: without(ingredients, i) })} />
+                  onClick=${() => { update({ ingredients: without(ingredients, i) }); reopen('i', gone(i)); }} />
               </div>
             </div>`;
         })}
         <${LinkButton} icon="add" onClick=${() => {
           update({ ingredients: [...ingredients, blank()] });
-          setFocus({ at: `.edit-card:nth-of-type(${ingredients.length + 1}) .ingredient` });
+          opened(`i${ingredients.length}`);
+          setFocus({ at: `[data-row=i${ingredients.length}] .ingredient` });
         }}>Add ingredient<//>
+        <${LinkButton} icon="camera" onClick=${() => setScanning('ingredients')}>Scan ingredients<//>
         <h2 class="group-title" ref=${steps}>Steps</h2>
-        ${draft.steps.map((step, i) => html`
+        ${draft.steps.map((step, i) => step.trim() && !open.has(`s${i}`) ? html`
+          <div class="card line-card step"><button type="button" class="open" onClick=${() => opened(`s${i}`)}>
+            <b>${i + 1}</b><span class="grow wrap">${step}</span></button></div>` : html`
           <div class="edit-card row">
             <label class="field grow"><span>Step ${i + 1}</span>
               <textarea rows="3" class=${`step-${i}`} value=${step} maxlength="5000"
-                onInput=${e => update({ steps: replace(draft.steps, i, e.target.value) })}></textarea></label>
+                onInput=${e => { update({ steps: replace(draft.steps, i, e.target.value) }); opened(`s${i}`); }}></textarea></label>
             <div>
               ${i > 0 && html`<${IconButton} name="up" label=${`Move step ${i + 1} up`} onClick=${() => {
                 const moved = without(draft.steps, i);
                 moved.splice(i - 1, 0, step);
                 update({ steps: moved });
+                reopen('s', n => (n === i ? i - 1 : n === i - 1 ? i : n));
               }} />`}
-              <${IconButton} name="delete" label=${`Remove step ${i + 1}`} onClick=${() => update({ steps: without(draft.steps, i) })} />
+              <${IconButton} name="delete" label=${`Remove step ${i + 1}`} onClick=${() => {
+                update({ steps: without(draft.steps, i) });
+                reopen('s', gone(i));
+              }} />
             </div>
           </div>`)}
         <${LinkButton} icon="add" onClick=${() => {
           update({ steps: [...draft.steps, ''] });
+          opened(`s${draft.steps.length}`);
           setFocus({ at: `.step-${draft.steps.length}` });
         }}>Add step<//>
+        <${LinkButton} icon="camera" onClick=${() => setScanning('steps')}>Scan steps<//>
       </div>
     </div>
+    ${scanning && !checking && html`<${Scan} what=${scanning} photo=${photo} onPhoto=${setPhoto} onClose=${() => setScanning(null)}
+      onType=${() => { setReadFrom(null); update({ checking: { what: scanning, text: '' } }); }}
+      onRead=${(text, part) => { setReadFrom(part); update({ checking: { what: scanning, text } }); }} />`}
+    ${checking && html`<${Check} ...${checking} photo=${readFrom} onDone=${addChecked}
+      onText=${text => update({ checking: { ...checking, text } })}
+      onBack=${() => { setScanning(checking.what); update({ checking: undefined }); }} />`}
     ${discarding && html`
       <${Dialog} title="Discard changes?" onClose=${() => setDiscarding(false)} buttons=${html`
         <${LinkButton} onClick=${() => setDiscarding(false)}>Keep editing<//>
